@@ -5,14 +5,14 @@ aiosignal==1.4.0
 alembic==1.17.2
 annotated-doc==0.0.4
 annotated-types==0.7.0
-anyio==4.12.0
+anyio==4.14.2
 APScheduler==3.10.4
 argon2-cffi==25.1.0
 argon2-cffi-bindings==25.1.0
 asgi-correlation-id==4.3.4
 asyncpg==0.31.0
 attrs==25.4.0
-certifi==2025.11.12
+certifi==2026.11.20
 cffi==2.0.0
 charset-normalizer==3.4.4
 click==8.3.1
@@ -47,7 +47,7 @@ onnxruntime==1.25.0
 openpyxl==3.1.5
 packaging==26.0
 passlib==1.7.4
-pillow==12.0.0
+pillow==13.0.0
 pluggy==1.6.0
 prometheus-fastapi-instrumentator==7.1.0
 prometheus_client==0.23.1
