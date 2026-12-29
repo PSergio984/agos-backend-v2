@@ -621,7 +621,7 @@ def test_upload_image_legacy_no_camera_device_id(iot_client):
 
 
 def _responder_jwt(responder_id: uuid.UUID) -> str:
-    from jose import jwt
+    import jwt
     from app.core.config import settings
 
     return jwt.encode(
