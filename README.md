@@ -4,7 +4,7 @@ FastAPI backend for AGOS — a real-time water management and flood monitoring p
 
 ## Stack
 
-- **Framework**: FastAPI 0.124
+- **Framework**: FastAPI 0.136
 - **Database**: PostgreSQL (async via SQLAlchemy 2.0 + asyncpg)
 - **Migrations**: Alembic
 - **Auth**: JWT (access + refresh tokens) with Argon2 password hashing
