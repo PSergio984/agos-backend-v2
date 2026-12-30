@@ -18,7 +18,8 @@ router = APIRouter()
 async def _resolve_responder_location_id(websocket: WebSocket, token: str) -> int | None:
     """Decode a responder JWT and return their effective site id, or close the
     socket (1008) and return None on any failure."""
-    from jose import jwt, JWTError
+    import jwt
+    from jwt.exceptions import PyJWTError
     from app.core.config import settings
     from app.crud import responder_crud
     from app.models.responder_related.responders import ResponderStatus
@@ -27,8 +28,8 @@ async def _resolve_responder_location_id(websocket: WebSocket, token: str) -> in
         payload = jwt.decode(token, settings.SECRET_KEY, algorithms=[settings.ALGORITHM])
         responder_id = payload.get("sub")
         if not responder_id or payload.get("type") != "responder":
-            raise JWTError("not a responder token")
-    except JWTError:
+            raise PyJWTError("not a responder token")
+    except PyJWTError:
         await websocket.close(
             code=status.WS_1008_POLICY_VIOLATION, reason="Invalid token"
         )
