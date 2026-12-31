@@ -10,6 +10,7 @@ import uuid
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
+import sentry_sdk
 from fastapi import HTTPException, WebSocketDisconnect
 from fastapi.testclient import TestClient
 
@@ -629,13 +630,45 @@ def test_ws_rpi_refusal_log_escapes_and_shortens_values(
     assert "c" * 65 not in message
 
 
-def test_unset_server_key_is_logged_as_error(
-    anon_client, rpi_mocks, monkeypatch, caplog
+@pytest.fixture()
+def sentry_events():
+    """Collect the events a real Sentry client would send."""
+    events = []
+
+    class ListTransport(sentry_sdk.transport.Transport):
+        def capture_envelope(self, envelope):
+            if (event := envelope.get_event()) is not None:
+                events.append(event)
+
+    scope = sentry_sdk.get_global_scope()
+    original = scope.client
+    scope.set_client(
+        sentry_sdk.Client(dsn="https://key@sentry.invalid/1", transport=ListTransport)
+    )
+    yield events
+    scope.set_client(original)
+
+
+def test_unset_server_key_socket_logs_warning_without_sentry_event(
+    anon_client, rpi_mocks, monkeypatch, caplog, sentry_events
 ):
     monkeypatch.setattr(settings, "IOT_API_KEY", "")
     _assert_refused_before_accept(anon_client, "/ws/rpi?location_id=2", DEVICE_HEADERS)
-    assert [r.getMessage() for r in caplog.records if r.levelname == "ERROR"] == [
-        "IOT_API_KEY is not configured"
+    assert ("WARNING", "IOT_API_KEY is not configured") in [
+        (r.levelname, r.getMessage()) for r in caplog.records
+    ]
+    assert sentry_events == []
+
+
+def test_unset_server_key_http_sends_only_the_500_event(
+    anon_client, monkeypatch, sentry_events
+):
+    monkeypatch.setattr(settings, "IOT_API_KEY", "")
+    res = anon_client.post("/api/v1/sensor-readings/record", json={})
+    assert res.status_code == 500
+    # The Sentry integration reports the 500 itself; logging must not add another.
+    assert [e["exception"]["values"][-1]["type"] for e in sentry_events] == [
+        "HTTPException"
     ]
 
 

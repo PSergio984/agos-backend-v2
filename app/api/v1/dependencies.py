@@ -200,7 +200,8 @@ async def require_iot_api_key(x_api_key: str | None = Depends(iot_api_key_header
     expected = settings.IOT_API_KEY
 
     if not expected:
-        logger.error("IOT_API_KEY is not configured")
+        # Warning, not error: Sentry would get an event per request. Startup logs the error.
+        logger.warning("IOT_API_KEY is not configured")
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
             detail="IOT_API_KEY is not configured",
