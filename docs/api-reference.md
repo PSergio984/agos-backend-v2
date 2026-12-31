@@ -424,7 +424,7 @@ A camera can only ingest into its registered site (`/stream/upload-image`,
 | Endpoint | Auth | Description |
 |----------|------|-------------|
 | `WS /ws?location_id={id}` | optional `token` | Admin/responder client connection. Receives initial state, live sensor, blockage, weather, fusion, and camera-frame updates. With a responder `token`, the channel is derived from that responder's effective site (active site → home site) and `location_id` is ignored; invalid token closes 1008. Without a token, `location_id` picks the channel (admin/PWA monitors). |
-| `WS /ws/rpi?location_id={id}&camera_device_id={id}` | — | RPi camera connection. `camera_device_id` optional (legacy firmware sends `location_id` only; default camera resolved). `location_id` must match the device's registered site (close 1008 on mismatch). Sends binary frames for live camera broadcast and ML inference. |
+| `WS /ws/rpi?location_id={id}&camera_device_id={id}` | API key header (`x-api-key`) | RPi camera connection. `camera_device_id` optional (legacy firmware sends `location_id` only; default camera resolved). `location_id` must match the device's registered site. A missing or invalid key, or a mismatch, is refused during the handshake (HTTP 403). Sends binary frames for live camera broadcast and ML inference. |
 
 ### WebSocket Message Format
 

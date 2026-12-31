@@ -13,6 +13,7 @@ import pytest
 from fastapi import HTTPException, WebSocketDisconnect
 
 from app.api.v1.dependencies import CurrentUser
+from app.core.config import settings
 from app.models import SensorConfig
 from app.schemas import CameraDeviceItem, SensorDeviceItem
 from app.services.camera_device_service import camera_device_service
@@ -535,7 +536,101 @@ def _fake_session_factory():
     return MagicMock(return_value=cm)
 
 
-def test_ws_rpi_binding_mismatch_closes_1008(anon_client):
+DEVICE_KEY = "test-device-key"
+DEVICE_HEADERS = {"x-api-key": DEVICE_KEY}
+
+
+@pytest.fixture()
+def device_key(monkeypatch):
+    monkeypatch.setattr(settings, "IOT_API_KEY", DEVICE_KEY)
+
+
+@pytest.fixture()
+def rpi_mocks():
+    """Patch everything /ws/rpi touches after the key check."""
+    with (
+        patch(
+            "app.api.v1.endpoints.websocket.AsyncSessionLocal",
+            new=_fake_session_factory(),
+        ),
+        patch.object(
+            camera_device_service,
+            "get_for_ingest",
+            new=AsyncMock(return_value=_device(id=1, location_id=2)),
+        ) as ingest,
+        patch("app.api.v1.endpoints.websocket.camera_status_service") as status_mock,
+        patch("app.api.v1.endpoints.websocket.ws_manager") as ws_mock,
+        patch("app.api.v1.endpoints.websocket.ml_service") as ml_mock,
+    ):
+        ws_mock.broadcast_to_location = AsyncMock()
+        ml_mock.process_frame_bytes = AsyncMock(return_value={"ok": True})
+        yield MagicMock(
+            get_for_ingest=ingest,
+            record_frame=status_mock.record_frame,
+            broadcast=ws_mock.broadcast_to_location,
+            process_frame=ml_mock.process_frame_bytes,
+        )
+
+
+def _assert_refused_before_accept(client, url, headers=None):
+    """Entering the context is the handshake: raising there means the server
+    never accepted, so the device sees a failed connection."""
+    with pytest.raises(WebSocketDisconnect) as exc:
+        client.websocket_connect(url, headers=headers).__enter__()
+    assert exc.value.code == 1008
+
+
+@pytest.mark.parametrize(
+    ("server_key", "query", "headers"),
+    [
+        pytest.param(DEVICE_KEY, "", {}, id="missing"),
+        pytest.param(DEVICE_KEY, "", {"x-api-key": "wrong-key"}, id="wrong"),
+        pytest.param("", "", {"x-api-key": ""}, id="server-key-unset"),
+        pytest.param(DEVICE_KEY, f"&x-api-key={DEVICE_KEY}", {}, id="query-string"),
+    ],
+)
+def test_ws_rpi_refuses_without_valid_key(
+    anon_client, rpi_mocks, monkeypatch, caplog, server_key, query, headers
+):
+    monkeypatch.setattr(settings, "IOT_API_KEY", server_key)
+
+    _assert_refused_before_accept(
+        anon_client, f"/ws/rpi?camera_device_id=1&location_id=2{query}", headers
+    )
+
+    rpi_mocks.get_for_ingest.assert_not_called()
+    rpi_mocks.record_frame.assert_not_called()
+    rpi_mocks.broadcast.assert_not_called()
+    rpi_mocks.process_frame.assert_not_called()
+    app_log = [r.getMessage() for r in caplog.records if r.name.startswith("app.")]
+    assert any("refused" in m for m in app_log)
+    assert not any(DEVICE_KEY in m or "wrong-key" in m for m in app_log)
+
+
+def test_ws_rpi_valid_key_records_and_broadcasts_frame(
+    anon_client, rpi_mocks, device_key
+):
+    with anon_client.websocket_connect(
+        "/ws/rpi?camera_device_id=1&location_id=2", headers=DEVICE_HEADERS
+    ) as ws:
+        assert ws.receive_json()["type"] == "connected"
+        ws.send_bytes(b"\xff\xd8\xff")
+        assert ws.receive_json() == {"type": "frame_processed", "data": {"ok": True}}
+
+    rpi_mocks.record_frame.assert_called_once()
+    rpi_mocks.broadcast.assert_awaited_once()
+    rpi_mocks.process_frame.assert_awaited_once()
+
+
+@pytest.mark.parametrize("query", ["", "?location_id=abc"])
+def test_ws_rpi_invalid_ids_refused_before_accept(
+    anon_client, rpi_mocks, device_key, query
+):
+    _assert_refused_before_accept(anon_client, f"/ws/rpi{query}", DEVICE_HEADERS)
+    rpi_mocks.get_for_ingest.assert_not_called()
+
+
+def test_ws_rpi_binding_mismatch_closes_1008(anon_client, device_key):
     with (
         patch(
             "app.api.v1.endpoints.websocket.AsyncSessionLocal",
@@ -545,15 +640,12 @@ def test_ws_rpi_binding_mismatch_closes_1008(anon_client):
             camera_device_service, "get_for_ingest", new=AsyncMock(return_value=None)
         ),
     ):
-        with pytest.raises(WebSocketDisconnect) as exc:
-            with anon_client.websocket_connect(
-                "/ws/rpi?camera_device_id=1&location_id=2"
-            ) as ws:
-                ws.receive_json()
-    assert exc.value.code == 1008
+        _assert_refused_before_accept(
+            anon_client, "/ws/rpi?camera_device_id=1&location_id=2", DEVICE_HEADERS
+        )
 
 
-def test_ws_rpi_bound_device_connects(anon_client):
+def test_ws_rpi_bound_device_connects(anon_client, device_key):
     device = _device(id=1, location_id=2)
     with (
         patch(
@@ -565,7 +657,7 @@ def test_ws_rpi_bound_device_connects(anon_client):
         ),
     ):
         with anon_client.websocket_connect(
-            "/ws/rpi?camera_device_id=1&location_id=2"
+            "/ws/rpi?camera_device_id=1&location_id=2", headers=DEVICE_HEADERS
         ) as ws:
             msg = ws.receive_json()
             assert msg == {"type": "connected", "camera_device_id": 1, "location_id": 2}
@@ -573,7 +665,7 @@ def test_ws_rpi_bound_device_connects(anon_client):
             assert ws.receive_json() == {"type": "pong"}
 
 
-def test_ws_rpi_legacy_no_camera_device_id_connects(anon_client):
+def test_ws_rpi_legacy_no_camera_device_id_connects(anon_client, device_key):
     # Legacy firmware: location_id only — the service resolves the default.
     device = _device(id=5, location_id=2)
     with (
@@ -585,7 +677,9 @@ def test_ws_rpi_legacy_no_camera_device_id_connects(anon_client):
             camera_device_service, "get_for_ingest", new=AsyncMock(return_value=device)
         ) as ingest,
     ):
-        with anon_client.websocket_connect("/ws/rpi?location_id=2") as ws:
+        with anon_client.websocket_connect(
+            "/ws/rpi?location_id=2", headers=DEVICE_HEADERS
+        ) as ws:
             msg = ws.receive_json()
             assert msg == {"type": "connected", "camera_device_id": 5, "location_id": 2}
     assert ingest.await_args.kwargs["camera_device_id"] is None

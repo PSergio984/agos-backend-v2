@@ -2,7 +2,8 @@ import json
 import base64
 import logging
 from datetime import datetime, timezone
-from fastapi import APIRouter, WebSocket, WebSocketDisconnect, status
+from fastapi import APIRouter, HTTPException, WebSocket, WebSocketDisconnect, status
+from app.api.v1.dependencies import require_iot_api_key
 from app.core.ws_manager import ws_manager
 from app.services.websocket_service import websocket_service
 from app.services.ml_service import ml_service
@@ -112,18 +113,33 @@ async def websocket_endpoint(websocket: WebSocket):
         await ws_manager.disconnect(websocket=websocket, location_id=location_id)
 
 
+async def _refuse_rpi(websocket: WebSocket, reason: str) -> None:
+    """Refuse a camera before accept, so the device sees a failed handshake
+    (HTTP 403) instead of a connection that opens and then drops."""
+    logger.warning(
+        "RPi connection refused: %s — client=%s, camera_device_id=%r, location_id=%r",
+        reason,
+        websocket.client.host if websocket.client else None,
+        websocket.query_params.get("camera_device_id"),
+        websocket.query_params.get("location_id"),
+    )
+    await websocket.close(code=status.WS_1008_POLICY_VIOLATION, reason=reason)
+
+
 @router.websocket("/ws/rpi")
 async def rpi_websocket_endpoint(websocket: WebSocket):
     camera_device_id_raw = websocket.query_params.get("camera_device_id")
     location_id_raw = websocket.query_params.get("location_id")
 
-    await websocket.accept()
+    # Called directly: APIKeyHeader needs an HTTP Request, so Depends() fails here.
+    try:
+        await require_iot_api_key(websocket.headers.get("x-api-key"))
+    except HTTPException as e:
+        await _refuse_rpi(websocket, e.detail)
+        return
 
     if not location_id_raw:
-        await websocket.close(
-            code=status.WS_1008_POLICY_VIOLATION,
-            reason="Missing location_id",
-        )
+        await _refuse_rpi(websocket, "Missing location_id")
         return
 
     try:
@@ -132,10 +148,7 @@ async def rpi_websocket_endpoint(websocket: WebSocket):
         camera_device_id = int(camera_device_id_raw) if camera_device_id_raw else None
         location_id = int(location_id_raw)
     except ValueError:
-        await websocket.close(
-            code=status.WS_1008_POLICY_VIOLATION,
-            reason="Invalid camera_device_id or location_id",
-        )
+        await _refuse_rpi(websocket, "Invalid camera_device_id or location_id")
         return
 
     # Camera↔site binding: the device's registered site must match the
@@ -145,12 +158,12 @@ async def rpi_websocket_endpoint(websocket: WebSocket):
             db=db, camera_device_id=camera_device_id, location_id=location_id
         )
     if bound_device is None:
-        await websocket.close(
-            code=status.WS_1008_POLICY_VIOLATION,
-            reason="Camera device is not registered for this location",
+        await _refuse_rpi(
+            websocket, "Camera device is not registered for this location"
         )
         return
 
+    await websocket.accept()
     camera_device_id = bound_device.id
     await websocket.send_json(
         {

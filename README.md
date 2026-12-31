@@ -55,7 +55,7 @@ uvicorn app.main:app --host 0.0.0.0 --port 8000 --reload
 | `VAPID_CLAIM_EMAIL` | Yes | — | VAPID claim email (mailto:) |
 | `FRONTEND_URLS` | Yes | — | Comma-separated allowed CORS origins |
 | `ORS_API_KEY` | For in-app directions | `""` | Server-side openrouteservice key; create one at https://account.heigit.org/ |
-| `IOT_API_KEY` | No | `""` | API key for IoT sensor authentication |
+| `IOT_API_KEY` | No | `""` | API key for IoT sensor and camera authentication; device requests are refused while it is unset |
 | `ALGORITHM` | No | `HS256` | JWT signing algorithm |
 | `SMS_GATEWAY_URL` | No | `""` | SMS Gateway URL (local: `http://<ip>:8080`, cloud: `https://api.sms-gate.app`) |
 | `SMS_GATEWAY_API_KEY` | No | `""` | SMS Gateway credentials (`username:password`) |
