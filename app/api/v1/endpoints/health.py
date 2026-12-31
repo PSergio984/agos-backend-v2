@@ -2,12 +2,13 @@ from fastapi import APIRouter, Depends
 from fastapi.responses import JSONResponse
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
+from app.api.v1.dependencies import require_auth
 from app.core.database import get_db
 
 router = APIRouter(tags=["health"])
 
 
-@router.post("/simulate-anomaly")
+@router.post("/simulate-anomaly", dependencies=[Depends(require_auth)])
 async def simulate_anomaly():
     from app.core.state import fusion_state_manager
     from app.schemas.fusion_analysis import BlockageStatus, WeatherStatus, WaterLevelStatus

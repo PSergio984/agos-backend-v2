@@ -4,7 +4,7 @@ Base URL: `/api/v1`
 
 Auth legend: `JWT` = admin token required, `SU` = superuser admin token required, `RESP` = responder token required, `IOT` = IoT API key required, `—` = no auth.
 
-Scope: this reference covers the responder-admin and responder-app surfaces plus multi-site additions. Auxiliary endpoints (`/health`, `/weather`, `/daily-summary`, `/notification-logs`, `/notification-templates`, `/model-reading-logs`, `/simulate-anomaly`) and the `/ws` + `/ws/rpi` socket contracts live in `docs/architecture.md` and the OpenAPI schema.
+Scope: this reference covers the responder-admin and responder-app surfaces plus multi-site additions. Auxiliary endpoints (`/health`, `/weather`, `/daily-summary`, `/notification-logs`, `/notification-templates`, `/model-reading-logs`, `/simulate-anomaly` (admin only)) and the `/ws` + `/ws/rpi` socket contracts live in `docs/architecture.md` and the OpenAPI schema.
 
 ---
 
@@ -410,6 +410,7 @@ A camera can only ingest into its registered site (`/stream/upload-image`,
 | Method | Endpoint | Auth | Description |
 |--------|----------|------|-------------|
 | GET | `/health` | — | System health check. Returns DB, scheduler, WebSocket status. 200 if healthy, 503 if degraded. |
+| POST | `/simulate-anomaly` | JWT | Admin only. Simulates an anomaly for testing. |
 
 **Response**
 ```json

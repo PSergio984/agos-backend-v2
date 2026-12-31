@@ -4,12 +4,19 @@ import sys
 import os
 
 async def run_simulation():
+    token = os.environ.get("ADMIN_TOKEN")
+    if not token:
+        sys.exit("❌ Set ADMIN_TOKEN to an admin access token first.")
+
     print("🚀 Simulating OBSTRUCTED_SENSOR Anomaly via dedicated endpoint...")
     print("-------------------------------------------------")
     
     try:
         async with httpx.AsyncClient() as client:
-            res = await client.post("http://localhost:8000/api/v1/simulate-anomaly")
+            res = await client.post(
+                "http://localhost:8000/api/v1/simulate-anomaly",
+                headers={"Authorization": f"Bearer {token}"},
+            )
             print(f"📡 API Response: {res.status_code}")
             if res.status_code == 200:
                 print("✅ Successfully triggered anomaly!")
