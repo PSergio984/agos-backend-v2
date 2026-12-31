@@ -1,3 +1,4 @@
+import logging
 import secrets
 
 from fastapi import Depends, HTTPException, Request, status
@@ -8,6 +9,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.config import settings
 from app.core.database import get_db
 from app.crud import admin_user_crud
+
+logger = logging.getLogger(__name__)
 
 security = HTTPBearer()
 iot_api_key_header = APIKeyHeader(name="x-api-key", auto_error=False)
@@ -197,12 +200,17 @@ async def require_iot_api_key(x_api_key: str | None = Depends(iot_api_key_header
     expected = settings.IOT_API_KEY
 
     if not expected:
+        # Warning, not error: Sentry would get an event per request. Startup logs the error.
+        logger.warning("IOT_API_KEY is not configured")
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
             detail="IOT_API_KEY is not configured",
         )
 
-    if not x_api_key or not secrets.compare_digest(x_api_key, expected):
+    # Compare bytes: compare_digest raises TypeError on non-ASCII strings.
+    if not x_api_key or not secrets.compare_digest(
+        x_api_key.encode(), expected.encode()
+    ):
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Invalid API key",

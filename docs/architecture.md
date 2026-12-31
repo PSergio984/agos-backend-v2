@@ -44,7 +44,7 @@ Four auth levels:
 |-------|-----------|------------|---------|
 | Admin (read) | JWT Bearer | `Depends(require_auth)` | Most admin endpoints |
 | Admin (superuser write) | JWT Bearer + superuser | `Depends(require_superuser)` | Admin user creation, deactivation, reactivation |
-| IoT device | API key header | `Depends(require_iot_api_key)` | Sensor readings, frame upload |
+| IoT device | API key header | `Depends(require_iot_api_key)`; called directly in `/ws/rpi` | Sensor readings, frame upload, camera socket |
 | Responder | JWT Bearer with `type=responder` claim | `Depends(require_responder_auth)` | Responder app endpoints, push subscription |
 
 Admin JWT tokens use 15-minute access tokens plus 7-day refresh tokens. Responder JWT tokens are issued after OTP verification and expire after 90 days. Passwords and OTPs are hashed with Argon2.
@@ -56,7 +56,7 @@ Admin JWT tokens use 15-minute access tokens plus 7-day refresh tokens. Responde
 Two WebSocket endpoints:
 
 1. **`/ws?location_id={id}&token={jwt}`** — Frontend/responder clients. `token` is optional: a valid responder token pins the channel to that responder's effective site (active site, else home) and `location_id` is ignored; an invalid token closes 1008. Unauthenticated clients choose the channel via `location_id`.
-2. **`/ws/rpi?location_id={id}&camera_device_id={id}`** — Raspberry Pi camera. Sends binary frames for ML inference. `camera_device_id` is optional — legacy firmware sends `location_id` only and the site's default active camera is resolved.
+2. **`/ws/rpi?location_id={id}&camera_device_id={id}`** — Raspberry Pi camera. Requires the `x-api-key` header on the handshake. Sends binary frames for ML inference. `camera_device_id` is optional — legacy firmware sends `location_id` only and the site's default active camera is resolved.
 
 Both ingest paths verify the camera↔site binding (registered `location_id` must match) and reject devices on inactive sites.
 

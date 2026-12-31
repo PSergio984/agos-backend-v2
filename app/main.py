@@ -57,6 +57,8 @@ def _before_sentry_send(event, hint):
 async def lifespan(app: FastAPI):
     # Startup
     print("🚀 Starting application...")
+    if not settings.IOT_API_KEY:
+        logger.error("IOT_API_KEY is not configured; device requests will be refused")
     init_cloudinary()
     await weather_service.start()
     # await database_cleanup_service.start()
