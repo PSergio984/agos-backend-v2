@@ -11,9 +11,11 @@ from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 from fastapi import HTTPException, WebSocketDisconnect
+from fastapi.testclient import TestClient
 
 from app.api.v1.dependencies import CurrentUser
 from app.core.config import settings
+from app.main import app
 from app.models import SensorConfig
 from app.schemas import CameraDeviceItem, SensorDeviceItem
 from app.services.camera_device_service import camera_device_service
@@ -576,7 +578,7 @@ def _assert_refused_before_accept(client, url, headers=None):
     """Entering the context is the handshake: raising there means the server
     never accepted, so the device sees a failed connection."""
     with pytest.raises(WebSocketDisconnect) as exc:
-        client.websocket_connect(url, headers=headers).__enter__()
+        client.websocket_connect(url, headers=headers or {}).__enter__()
     assert exc.value.code == 1008
 
 
@@ -585,6 +587,7 @@ def _assert_refused_before_accept(client, url, headers=None):
     [
         pytest.param(DEVICE_KEY, "", {}, id="missing"),
         pytest.param(DEVICE_KEY, "", {"x-api-key": "wrong-key"}, id="wrong"),
+        pytest.param(DEVICE_KEY, "", {"x-api-key": b"caf\xe9"}, id="non-ascii"),
         pytest.param("", "", {"x-api-key": ""}, id="server-key-unset"),
         pytest.param(DEVICE_KEY, f"&x-api-key={DEVICE_KEY}", {}, id="query-string"),
     ],
@@ -605,6 +608,42 @@ def test_ws_rpi_refuses_without_valid_key(
     app_log = [r.getMessage() for r in caplog.records if r.name.startswith("app.")]
     assert any("refused" in m for m in app_log)
     assert not any(DEVICE_KEY in m or "wrong-key" in m for m in app_log)
+
+
+def test_ws_rpi_refusal_log_escapes_and_shortens_values(
+    rpi_mocks, device_key, caplog
+):
+    client = TestClient(app, client=("1.2.3.4\nforged\x85line" + "c" * 200, 1234))
+
+    _assert_refused_before_accept(
+        client, f"/ws/rpi?camera_device_id={'7' * 200}&location_id=2%C2%85{'8' * 200}"
+    )
+
+    [message] = [
+        r.getMessage() for r in caplog.records if "refused" in r.getMessage()
+    ]
+    assert len(message.splitlines()) == 1
+    assert "1.2.3.4\\nforged\\x85line" in message
+    assert "7" * 64 in message and "7" * 65 not in message
+    assert "8" * 62 in message and "8" * 63 not in message
+    assert "c" * 65 not in message
+
+
+def test_unset_server_key_is_logged_as_error(
+    anon_client, rpi_mocks, monkeypatch, caplog
+):
+    monkeypatch.setattr(settings, "IOT_API_KEY", "")
+    _assert_refused_before_accept(anon_client, "/ws/rpi?location_id=2", DEVICE_HEADERS)
+    assert [r.getMessage() for r in caplog.records if r.levelname == "ERROR"] == [
+        "IOT_API_KEY is not configured"
+    ]
+
+
+def test_sensor_route_non_ascii_key_returns_401(anon_client, device_key):
+    res = anon_client.post(
+        "/api/v1/sensor-readings/record", json={}, headers={"x-api-key": b"caf\xe9"}
+    )
+    assert res.status_code == 401
 
 
 def test_ws_rpi_valid_key_records_and_broadcasts_frame(

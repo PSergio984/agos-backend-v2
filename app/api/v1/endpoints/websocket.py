@@ -116,12 +116,13 @@ async def websocket_endpoint(websocket: WebSocket):
 async def _refuse_rpi(websocket: WebSocket, reason: str) -> None:
     """Refuse a camera before accept, so the device sees a failed handshake
     (HTTP 403) instead of a connection that opens and then drops."""
+    # The caller controls these values (the address can come from X-Forwarded-For).
     logger.warning(
-        "RPi connection refused: %s — client=%s, camera_device_id=%r, location_id=%r",
+        "RPi connection refused: %s — client=%r, camera_device_id=%r, location_id=%r",
         reason,
-        websocket.client.host if websocket.client else None,
-        websocket.query_params.get("camera_device_id"),
-        websocket.query_params.get("location_id"),
+        (websocket.client.host if websocket.client else "")[:64],
+        websocket.query_params.get("camera_device_id", "")[:64],
+        websocket.query_params.get("location_id", "")[:64],
     )
     await websocket.close(code=status.WS_1008_POLICY_VIOLATION, reason=reason)
 
