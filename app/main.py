@@ -96,7 +96,9 @@ ignore_logger("apscheduler.executors.default")
 app = FastAPI(
     title="AGOS API",
     version="1.0.0",
-    lifespan=lifespan  # Pass lifespan here
+    lifespan=lifespan,  # Pass lifespan here
+    # Field devices may post JSON without a Content-Type header.
+    strict_content_type=False,
 )
 
 # Attach rate limiter to app state
